@@ -1,10 +1,11 @@
+import json
 import unittest
 from unittest.mock import patch
 
 # aiopslab.observer loads the kube config at import time
 with patch("kubernetes.config.kube_config.load_kube_config"):
     from aiopslab.orchestrator.problems.dev_chaos import dev_chaos_manifest
-    from aiopslab.orchestrator.problems.dev_chaos.dev_chaos import LABEL_KEYS
+    from aiopslab.orchestrator.problems.dev_chaos.dev_chaos import LABEL_KEYS, patch_commands
 
 
 class DevChaosManifestTest(unittest.TestCase):
@@ -27,6 +28,15 @@ class DevChaosManifestTest(unittest.TestCase):
         manifest = dev_chaos_manifest(spec, "test-social-network", LABEL_KEYS["social"])
         self.assertEqual(manifest["spec"]["action"], "corrupt")
         self.assertEqual(manifest["spec"]["selector"]["labelSelectors"], {"service": "user-timeline-mongodb"})
+
+    def test_patch_then_restart_of_the_pods_that_use_it(self):
+        patch_ = {"spec": {"ports": [{"port": 11211, "targetPort": 11999}]}}
+        spec = {"service": "memcached-reserve", "patch": {"service/memcached-reserve": patch_}, "restart": "reservation"}
+        first, second = patch_commands(spec, "ns", LABEL_KEYS["hotel"])
+        self.assertEqual(first[:5], ["kubectl", "patch", "service/memcached-reserve", "-n", "ns"])
+        self.assertEqual(json.loads(first[-1]), patch_)
+        self.assertIn("io.kompose.service=reservation", second)
+        self.assertEqual(len(patch_commands({"patch": {"deployment/x": {}}}, "ns", "service")), 1)  # no restart asked
 
 
 if __name__ == "__main__":
